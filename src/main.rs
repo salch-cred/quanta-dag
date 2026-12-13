@@ -77,7 +77,7 @@ fn main() {
     }
 
     println!("============================================================");
-    println!("  PQ-DAG Chain: Proof-Folded, Zero-Signature L1 Prototype   ");
+    println!("  QuantaDAG: Proof-Folded, Zero-Signature L1                ");
     println!("  Post-Quantum (NIST ML-DSA-65 + WOTS+) + BLAKE3 + DAG      ");
     println!("============================================================\n");
 

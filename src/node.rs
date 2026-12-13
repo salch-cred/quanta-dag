@@ -122,7 +122,7 @@ pub async fn run_validator_node(cfg: NodeConfig) -> std::io::Result<()> {
     let actual_rpc = rpc_listener.local_addr()?;
 
     println!(
-        "[pq-dag-node v{}] P2P listening on {} | JSON-RPC on {} | peers: {:?}",
+        "[quanta-dag v{}] P2P listening on {} | JSON-RPC on {} | peers: {:?}",
         cfg.validator_id, actual_p2p, actual_rpc, cfg.peers
     );
 

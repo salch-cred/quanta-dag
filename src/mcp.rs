@@ -86,7 +86,7 @@ impl McpNodeState {
                 "protocolVersion": "2024-11-05",
                 "capabilities": { "tools": {} },
                 "serverInfo": {
-                    "name": "pq-dag-chain-mcp",
+                    "name": "quanta-dag-mcp",
                     "version": "0.1.0"
                 }
             })),
@@ -378,7 +378,7 @@ mod tests {
         let init = node
             .handle_request(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
             .unwrap();
-        assert_eq!(init["result"]["serverInfo"]["name"], "pq-dag-chain-mcp");
+        assert_eq!(init["result"]["serverInfo"]["name"], "quanta-dag-mcp");
 
         let w1 = node
             .handle_request(&json!({

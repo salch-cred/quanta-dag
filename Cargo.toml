@@ -1,8 +1,8 @@
 [package]
-name = "pq-dag-chain"
+name = "quanta-dag"
 version = "0.1.0"
 edition = "2024"
-description = "Proof-Folded, Zero-Signature Post-Quantum DAG Layer-1 Prototype"
+description = "QuantaDAG: Proof-Folded, Zero-Signature Post-Quantum DAG Layer-1"
 
 [dependencies]
 blake3 = { version = "1.5", features = ["rayon"] }

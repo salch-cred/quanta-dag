@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "pq-dag-chain": {
-      "command": "c:/Users/salma/Downloads/dollyeo-polished-fullstack/pq-dag-chain/target/release/pq-dag-chain.exe",
+    "quanta-dag": {
+      "command": "c:/Users/salma/Downloads/dollyeo-polished-fullstack/pq-dag-chain/target/release/quanta-dag.exe",
       "args": ["--mcp"]
     }
   }

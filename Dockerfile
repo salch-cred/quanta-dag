@@ -6,6 +6,6 @@ COPY explorer ./explorer
 RUN cargo build --release
 
 FROM debian:bookworm-slim
-COPY --from=builder /app/target/release/pq-dag-chain /usr/local/bin/pq-dag-chain
+COPY --from=builder /app/target/release/quanta-dag /usr/local/bin/quanta-dag
 EXPOSE 8545 9000
-ENTRYPOINT ["/usr/local/bin/pq-dag-chain"]
+ENTRYPOINT ["/usr/local/bin/quanta-dag"]
