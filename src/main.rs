@@ -5,6 +5,7 @@ mod folding;
 mod mcp;
 mod network;
 mod sim;
+mod storage;
 mod types;
 
 use std::collections::HashMap;
@@ -27,7 +28,7 @@ fn main() {
 
     println!("============================================================");
     println!("  PQ-DAG Chain: Proof-Folded, Zero-Signature L1 Prototype   ");
-    println!("  Post-Quantum (NIST ML-DSA-44 + WOTS+) + BLAKE3 + DAG      ");
+    println!("  Post-Quantum (NIST ML-DSA-65 + WOTS+) + BLAKE3 + DAG      ");
     println!("============================================================\n");
 
     let num_txs = 1_000;
@@ -35,15 +36,20 @@ fn main() {
     let num_validators = 4;
     let batch_size = 250;
 
-    // 1. Generate Post-Quantum ML-DSA-44 Accounts
+    // 1. Generate Post-Quantum ML-DSA-65 Accounts + Validator Keys
     let t0 = Instant::now();
     let keypairs: Vec<PqKeypair> = (0..num_accounts)
         .into_par_iter()
         .map(|_| PqKeypair::generate())
         .collect();
+    let validators: Vec<PqKeypair> = (0..num_validators).map(|_| PqKeypair::generate()).collect();
+    let validator_pubkeys: Vec<Vec<u8>> = validators
+        .iter()
+        .map(|kp| kp.verifying_key_bytes().to_vec())
+        .collect();
     let keygen_ms = t0.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "[1] Generated {num_accounts} ML-DSA-44 keypairs in {keygen_ms:.2} ms (parallel across {} threads)",
+        "[1] Generated {num_accounts} ML-DSA-65 keypairs + {num_validators} validator keys in {keygen_ms:.2} ms (parallel across {} threads)",
         rayon::current_num_threads()
     );
 
@@ -125,9 +131,17 @@ fn main() {
             } else {
                 vec![]
             };
-            let vertex = DagVertex::new(round, author, prev_round_ids.clone(), batches);
+            let vertex = DagVertex::new_signed(
+                round,
+                author,
+                prev_round_ids.clone(),
+                batches,
+                &validators[author as usize],
+            );
             current_round_ids.push(vertex.id);
-            let committed = dag.insert_vertex(vertex);
+            let committed = dag
+                .insert_signed_vertex(vertex, &validator_pubkeys)
+                .expect("valid ML-DSA-65 validator signature");
             finalized_blocks.extend(committed);
         }
         prev_round_ids = current_round_ids;

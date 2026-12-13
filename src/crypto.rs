@@ -1,6 +1,6 @@
 use blake3::Hasher;
 use ml_dsa::{
-    EncodedSignature, EncodedVerifyingKey, Generate, Keypair, MlDsa44, Signature, SigningKey,
+    EncodedSignature, EncodedVerifyingKey, Generate, Keypair, MlDsa65, Signature, SigningKey,
     VerifyingKey,
     signature::{Signer, Verifier},
 };
@@ -21,16 +21,14 @@ pub enum CryptoError {
     InvalidSignatureEncoding,
     #[error("post-quantum signature verification failed")]
     VerificationFailed,
-    #[error("account crypto policy forbids scheme {0:?}")]
-    DisallowedScheme(CryptoScheme),
 }
 
 /// Protocol-level crypto-agility: accounts are not locked into a single algorithm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CryptoScheme {
-    /// NIST FIPS 204 Module-Lattice-Based Digital Signature Algorithm (128-bit PQ security).
-    MlDsa44 = 1,
-    /// Conservative hash-based Winternitz-style One-Time Fallback (immune to lattice breakthroughs).
+    /// NIST FIPS 204 ML-DSA-65 (192-bit PQ security, Level 3).
+    MlDsa65 = 1,
+    /// Conservative hash-based Winternitz One-Time Fallback (immune to lattice breakthroughs).
     HashFallbackOts = 2,
 }
 
@@ -42,20 +40,20 @@ pub struct CryptoPolicy {
     pub fallback_key_hash: Option<Hash32>,
 }
 
-/// A post-quantum keypair wrapper supporting ML-DSA-44.
+/// A post-quantum keypair wrapper supporting NIST ML-DSA-65.
 pub struct PqKeypair {
-    signing_key: SigningKey<MlDsa44>,
+    signing_key: SigningKey<MlDsa65>,
     verifying_key_bytes: Vec<u8>,
     address: Address,
 }
 
 impl PqKeypair {
-    /// Generate a fresh NIST FIPS 204 ML-DSA-44 keypair.
+    /// Generate a fresh NIST FIPS 204 ML-DSA-65 keypair.
     pub fn generate() -> Self {
-        let signing_key = SigningKey::<MlDsa44>::generate();
+        let signing_key = SigningKey::<MlDsa65>::generate();
         let vk = signing_key.verifying_key();
         let vk_bytes = vk.encode().as_slice().to_vec();
-        let address = derive_address(CryptoScheme::MlDsa44, &vk_bytes);
+        let address = derive_address(CryptoScheme::MlDsa65, &vk_bytes);
         Self {
             signing_key,
             verifying_key_bytes: vk_bytes,
@@ -72,7 +70,7 @@ impl PqKeypair {
     }
 
     pub fn sign(&self, message: &[u8]) -> Vec<u8> {
-        let sig: Signature<MlDsa44> = self.signing_key.sign(message);
+        let sig: Signature<MlDsa65> = self.signing_key.sign(message);
         sig.encode().as_slice().to_vec()
     }
 }
@@ -98,16 +96,16 @@ pub fn verify_pq_signature(
     sig_bytes: &[u8],
 ) -> Result<(), CryptoError> {
     match scheme {
-        CryptoScheme::MlDsa44 => {
-            let vk_arr: EncodedVerifyingKey<MlDsa44> = pubkey_bytes
+        CryptoScheme::MlDsa65 => {
+            let vk_arr: EncodedVerifyingKey<MlDsa65> = pubkey_bytes
                 .try_into()
                 .map_err(|_| CryptoError::InvalidVerifyingKey)?;
-            let vk = VerifyingKey::<MlDsa44>::decode(&vk_arr);
+            let vk = VerifyingKey::<MlDsa65>::decode(&vk_arr);
 
-            let sig_arr: EncodedSignature<MlDsa44> = sig_bytes
+            let sig_arr: EncodedSignature<MlDsa65> = sig_bytes
                 .try_into()
                 .map_err(|_| CryptoError::InvalidSignatureEncoding)?;
-            let sig = Signature::<MlDsa44>::decode(&sig_arr)
+            let sig = Signature::<MlDsa65>::decode(&sig_arr)
                 .ok_or(CryptoError::InvalidSignatureEncoding)?;
 
             vk.verify(message, &sig)
@@ -124,12 +122,14 @@ const WOTS_W_MAX: u8 = 15;
 
 /// Hash-based Winternitz One-Time Signature (WOTS+ over BLAKE3) keypair.
 /// Immune to lattice breakthroughs; used as an emergency quantum fallback vault.
+#[allow(dead_code)]
 pub struct WotsKeypair {
     secret_seeds: Vec<Hash32>,
     public_key_bytes: Vec<u8>,
     address: Address,
 }
 
+#[allow(dead_code)]
 impl WotsKeypair {
     /// Deterministically derive a WOTS+ keypair from a 32-byte master seed.
     pub fn from_seed(master_seed: &Hash32) -> Self {
@@ -236,24 +236,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ml_dsa_44_sign_and_verify_roundtrip() {
+    fn ml_dsa_65_sign_and_verify_roundtrip() {
         let kp = PqKeypair::generate();
         let msg = b"pq-dag-chain-tx-payload";
         let sig = kp.sign(msg);
-        assert!(sig.len() > 2000, "ML-DSA-44 signature should be ~2420 bytes");
+        assert!(sig.len() > 3000, "ML-DSA-65 signature should be ~3309 bytes");
         verify_pq_signature(
-            CryptoScheme::MlDsa44,
+            CryptoScheme::MlDsa65,
             kp.verifying_key_bytes(),
             msg,
             &sig,
         )
-        .expect("valid ML-DSA-44 signature must verify");
+        .expect("valid ML-DSA-65 signature must verify");
 
         let mut bad_msg = msg.to_vec();
         bad_msg[0] ^= 0xFF;
         assert!(
             verify_pq_signature(
-                CryptoScheme::MlDsa44,
+                CryptoScheme::MlDsa65,
                 kp.verifying_key_bytes(),
                 &bad_msg,
                 &sig,

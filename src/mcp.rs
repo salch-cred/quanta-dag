@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -7,28 +8,66 @@ use crate::crypto::{Address, Hash32, PqKeypair, blake3_hash};
 use crate::dag::{DagVertex, UncertifiedDag};
 use crate::execution::ParallelExecutor;
 use crate::folding::verify_and_fold_batch;
+use crate::storage::{NodeSnapshot, load_snapshot, save_snapshot};
 use crate::types::SignedTransaction;
 
 pub struct McpNodeState {
     executor: ParallelExecutor,
     dag: UncertifiedDag,
+    validators: Vec<PqKeypair>,
+    validator_pubkeys: Vec<Vec<u8>>,
     wallets: HashMap<String, PqKeypair>,
     nonces: HashMap<Address, u64>,
     anchors: Vec<(String, Hash32, u64)>,
     round: u64,
     prev_round_ids: Vec<Hash32>,
+    snapshot_path: Option<PathBuf>,
 }
 
 impl McpNodeState {
     pub fn new() -> Self {
-        Self {
+        Self::with_persistence(None)
+    }
+
+    pub fn with_persistence(snapshot_path: Option<PathBuf>) -> Self {
+        let validators: Vec<PqKeypair> = (0..4).map(|_| PqKeypair::generate()).collect();
+        let validator_pubkeys: Vec<Vec<u8>> = validators
+            .iter()
+            .map(|kp| kp.verifying_key_bytes().to_vec())
+            .collect();
+
+        let mut node = Self {
             executor: ParallelExecutor::new(),
             dag: UncertifiedDag::new(4),
+            validators,
+            validator_pubkeys,
             wallets: HashMap::new(),
             nonces: HashMap::new(),
             anchors: Vec::new(),
             round: 0,
             prev_round_ids: Vec::new(),
+            snapshot_path,
+        };
+
+        if let Some(ref path) = node.snapshot_path
+            && path.exists()
+            && let Ok(snap) = load_snapshot(path)
+        {
+            node.round = snap.round;
+            node.anchors = snap.anchors;
+            node.executor.restore_accounts(snap.accounts);
+        }
+        node
+    }
+
+    fn persist(&self) {
+        if let Some(ref path) = self.snapshot_path {
+            let snap = NodeSnapshot {
+                round: self.round,
+                accounts: self.executor.export_accounts(),
+                anchors: self.anchors.clone(),
+            };
+            let _ = save_snapshot(path, &snap);
         }
     }
 
@@ -106,11 +145,12 @@ impl McpNodeState {
         self.nonces.insert(addr, 0);
         let addr_hex = hex_encode(&addr);
         self.wallets.insert(name.to_string(), kp);
+        self.persist();
 
         Ok(json!({
             "wallet": name,
             "address": addr_hex,
-            "scheme": "ML-DSA-44 (NIST FIPS 204)",
+            "scheme": "ML-DSA-65 (NIST FIPS 204 Level 3)",
             "balance": initial_balance
         })
         .to_string())
@@ -152,9 +192,19 @@ impl McpNodeState {
                 } else {
                     vec![]
                 };
-                let v = DagVertex::new(self.round, author, self.prev_round_ids.clone(), batches);
+                let v = DagVertex::new_signed(
+                    self.round,
+                    author,
+                    self.prev_round_ids.clone(),
+                    batches,
+                    &self.validators[author as usize],
+                );
                 next_parents.push(v.id);
-                finalized_count += self.dag.insert_vertex(v).len();
+                finalized_count += self
+                    .dag
+                    .insert_signed_vertex(v, &self.validator_pubkeys)
+                    .map_err(|e| (-32000, format!("validator sig error: {e}")))?
+                    .len();
             }
             self.prev_round_ids = next_parents;
             self.round += 1;
@@ -163,6 +213,7 @@ impl McpNodeState {
         let metrics = self.executor.execute_block(&folded.pruned_txs);
         if metrics.succeeded_txs == 1 {
             self.nonces.insert(sender_addr, nonce + 1);
+            self.persist();
         }
 
         Ok(json!({
@@ -190,6 +241,7 @@ impl McpNodeState {
         let digest = blake3_hash(data.as_bytes());
         self.anchors
             .push((label.to_string(), digest, self.round));
+        self.persist();
 
         Ok(json!({
             "label": label,
@@ -223,7 +275,10 @@ pub fn run_mcp_stdio_server() {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = io::BufWriter::new(stdout.lock());
-    let mut state = McpNodeState::new();
+    let state_path = std::env::var_os("PQ_DAG_STATE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("pq-dag-state.bin"));
+    let mut state = McpNodeState::with_persistence(Some(state_path));
 
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };

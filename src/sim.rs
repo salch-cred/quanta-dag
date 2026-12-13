@@ -121,4 +121,19 @@ mod tests {
         assert_eq!(state_roots[0], state_roots[1]);
         assert_eq!(state_roots[1], state_roots[2]);
     }
+
+    #[test]
+    fn rejects_spoofed_validator_dag_vertex() {
+        let validators: Vec<PqKeypair> = (0..4).map(|_| PqKeypair::generate()).collect();
+        let pubkeys: Vec<Vec<u8>> = validators
+            .iter()
+            .map(|k| k.verifying_key_bytes().to_vec())
+            .collect();
+        let attacker = PqKeypair::generate();
+
+        // Attacker tries to forge a vertex claiming to be validator 0
+        let forged = DagVertex::new_signed(0, 0, vec![], vec![], &attacker);
+        let mut dag = UncertifiedDag::new(4);
+        assert!(dag.insert_signed_vertex(forged, &pubkeys).is_err());
+    }
 }

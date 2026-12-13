@@ -3,15 +3,15 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use blake3::Hasher;
 use serde::{Deserialize, Serialize};
 
-use crate::crypto::Hash32;
+use crate::crypto::{CryptoError, CryptoScheme, Hash32, PqKeypair, verify_pq_signature};
 use crate::folding::FoldedBatchCommitment;
 
 pub type ValidatorId = u16;
 pub type Round = u64;
 
 /// A lightweight DAG vertex proposed by a validator in a given round.
-/// Notice: it carries ONLY parent hashes and compact FoldedBatchCommitments—
-/// zero raw ~2.4 KB post-quantum user signatures.
+/// Carries ONLY parent hashes, compact FoldedBatchCommitments, and the
+/// validator's ML-DSA-65 signature—zero raw user signatures.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DagVertex {
     pub round: Round,
@@ -19,6 +19,7 @@ pub struct DagVertex {
     pub parents: Vec<Hash32>,
     pub batches: Vec<FoldedBatchCommitment>,
     pub id: Hash32,
+    pub validator_sig: Vec<u8>,
 }
 
 impl DagVertex {
@@ -28,23 +29,65 @@ impl DagVertex {
         parents: Vec<Hash32>,
         batches: Vec<FoldedBatchCommitment>,
     ) -> Self {
-        let mut hasher = Hasher::new();
-        hasher.update(&round.to_le_bytes());
-        hasher.update(&author.to_le_bytes());
-        for p in &parents {
-            hasher.update(p);
-        }
-        for b in &batches {
-            hasher.update(&b.batch_id);
-        }
-        let id = *hasher.finalize().as_bytes();
+        let id = Self::compute_id(round, author, &parents, &batches);
         Self {
             round,
             author,
             parents,
             batches,
             id,
+            validator_sig: Vec::new(),
         }
+    }
+
+    /// Create and sign a DAG vertex with the validator's NIST ML-DSA-65 keypair.
+    pub fn new_signed(
+        round: Round,
+        author: ValidatorId,
+        parents: Vec<Hash32>,
+        batches: Vec<FoldedBatchCommitment>,
+        validator_kp: &PqKeypair,
+    ) -> Self {
+        let id = Self::compute_id(round, author, &parents, &batches);
+        let validator_sig = validator_kp.sign(&id);
+        Self {
+            round,
+            author,
+            parents,
+            batches,
+            id,
+            validator_sig,
+        }
+    }
+
+    fn compute_id(
+        round: Round,
+        author: ValidatorId,
+        parents: &[Hash32],
+        batches: &[FoldedBatchCommitment],
+    ) -> Hash32 {
+        let mut hasher = Hasher::new();
+        hasher.update(&round.to_le_bytes());
+        hasher.update(&author.to_le_bytes());
+        for p in parents {
+            hasher.update(p);
+        }
+        for b in batches {
+            hasher.update(&b.batch_id);
+        }
+        *hasher.finalize().as_bytes()
+    }
+
+    pub fn verify_signature(&self, validator_pubkeys: &[Vec<u8>]) -> Result<(), CryptoError> {
+        let pk = validator_pubkeys
+            .get(self.author as usize)
+            .ok_or(CryptoError::InvalidVerifyingKey)?;
+        let expected_id =
+            Self::compute_id(self.round, self.author, &self.parents, &self.batches);
+        if expected_id != self.id {
+            return Err(CryptoError::VerificationFailed);
+        }
+        verify_pq_signature(CryptoScheme::MlDsa65, pk, &self.id, &self.validator_sig)
     }
 }
 
@@ -87,6 +130,16 @@ impl UncertifiedDag {
             committed_vertices: HashSet::new(),
             chain: Vec::new(),
         }
+    }
+
+    /// Verify the validator's ML-DSA-65 signature before inserting into the DAG.
+    pub fn insert_signed_vertex(
+        &mut self,
+        vertex: DagVertex,
+        validator_pubkeys: &[Vec<u8>],
+    ) -> Result<Vec<FinalizedBlock>, CryptoError> {
+        vertex.verify_signature(validator_pubkeys)?;
+        Ok(self.insert_vertex(vertex))
     }
 
     /// Insert a validated vertex into the DAG and attempt to finalize new blocks.

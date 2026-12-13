@@ -6,7 +6,7 @@ use crate::crypto::{Address, CryptoPolicy, CryptoScheme, Hash32};
 use crate::folding::compute_merkle_root;
 use crate::types::{ObjectId, PrunedTransaction};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AccountState {
     pub balance: u64,
     pub nonce: u64,
@@ -44,7 +44,7 @@ impl ParallelExecutor {
                 balance: amount,
                 nonce: 0,
                 policy: CryptoPolicy {
-                    primary_scheme: CryptoScheme::MlDsa44,
+                    primary_scheme: CryptoScheme::MlDsa65,
                     fallback_key_hash: None,
                 },
             },
@@ -57,6 +57,17 @@ impl ParallelExecutor {
 
     pub fn total_supply(&self) -> u128 {
         self.accounts.values().map(|a| a.balance as u128).sum()
+    }
+
+    pub fn export_accounts(&self) -> Vec<(Address, AccountState)> {
+        let mut out: Vec<(Address, AccountState)> =
+            self.accounts.iter().map(|(k, v)| (*k, v.clone())).collect();
+        out.sort_by_key(|(addr, _)| *addr);
+        out
+    }
+
+    pub fn restore_accounts(&mut self, entries: Vec<(Address, AccountState)>) {
+        self.accounts = entries.into_iter().collect();
     }
 
     /// Schedule transactions into conflict-free parallel waves and execute them.
@@ -94,6 +105,12 @@ impl ParallelExecutor {
                         let Some(mut sender) = sender_opt else {
                             return (idx, false, None);
                         };
+                        // Enforce account-level crypto-agile policy.
+                        if sender.policy.primary_scheme != CryptoScheme::MlDsa65
+                            && sender.policy.fallback_key_hash.is_none()
+                        {
+                            return (idx, false, None);
+                        }
                         if sender.nonce != tx.nonce || sender.balance < tx.amount {
                             return (idx, false, None);
                         }
@@ -101,7 +118,7 @@ impl ParallelExecutor {
                             balance: 0,
                             nonce: 0,
                             policy: CryptoPolicy {
-                                primary_scheme: CryptoScheme::MlDsa44,
+                                primary_scheme: CryptoScheme::MlDsa65,
                                 fallback_key_hash: None,
                             },
                         });

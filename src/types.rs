@@ -53,7 +53,7 @@ impl SignedTransaction {
         let signature_bytes = sender_kp.sign(&digest);
         Self {
             body,
-            scheme: CryptoScheme::MlDsa44,
+            scheme: CryptoScheme::MlDsa65,
             pubkey_bytes: sender_kp.verifying_key_bytes().to_vec(),
             signature_bytes,
         }
