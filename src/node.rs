@@ -11,7 +11,7 @@ use crate::crypto::{Address, Hash32, PqKeypair, blake3_hash};
 use crate::dag::{DagVertex, UncertifiedDag, ValidatorId};
 use crate::execution::ParallelExecutor;
 use crate::folding::verify_and_fold_batch;
-use crate::types::{PrunedTransaction, SignedTransaction};
+use crate::types::{PrunedTransaction, SignedTransaction, TESTNET_CHAIN_ID};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum P2pMessage {
@@ -28,11 +28,14 @@ pub struct NodeConfig {
     pub p2p_addr: String,
     pub rpc_addr: String,
     pub peers: Vec<String>,
+    pub testnet: bool,
 }
 
 pub struct NodeState {
     pub validator_id: ValidatorId,
     pub validator_kp: PqKeypair,
+    pub validator_pubkeys: Vec<Vec<u8>>,
+    pub testnet: bool,
     pub dag: UncertifiedDag,
     pub executor: ParallelExecutor,
     pub batch_store: HashMap<Hash32, Vec<PrunedTransaction>>,
@@ -42,11 +45,39 @@ pub struct NodeState {
     pub peers: Vec<String>,
 }
 
+/// Deterministically derive the shared genesis validator set so every node
+/// can cryptographically verify P2P vertices from any peer validator.
+pub fn derive_genesis_validator_set(num_validators: usize) -> Vec<PqKeypair> {
+    (0..num_validators)
+        .map(|i| {
+            let seed = blake3_hash(format!("PQ_DAG_GENESIS_VALIDATOR_{i}").as_bytes());
+            PqKeypair::from_seed(&seed)
+        })
+        .collect()
+}
+
 impl NodeState {
-    pub fn new(validator_id: ValidatorId, num_validators: usize, peers: Vec<String>) -> Self {
+    pub fn new(
+        validator_id: ValidatorId,
+        num_validators: usize,
+        peers: Vec<String>,
+        testnet: bool,
+    ) -> Self {
+        let validators = derive_genesis_validator_set(num_validators);
+        let validator_pubkeys: Vec<Vec<u8>> = validators
+            .iter()
+            .map(|kp| kp.verifying_key_bytes().to_vec())
+            .collect();
+        let validator_kp = validators
+            .into_iter()
+            .nth(validator_id as usize)
+            .expect("validator_id must be < num_validators");
+
         Self {
             validator_id,
-            validator_kp: PqKeypair::generate(),
+            validator_kp,
+            validator_pubkeys,
+            testnet,
             dag: UncertifiedDag::new(num_validators),
             executor: ParallelExecutor::new(),
             batch_store: HashMap::new(),
@@ -60,7 +91,11 @@ impl NodeState {
     pub fn handle_p2p(&mut self, msg: P2pMessage) {
         match msg {
             P2pMessage::Vertex(v) => {
-                let finalized = self.dag.insert_vertex(v);
+                // Cryptographically verify the peer validator's ML-DSA-65 signature.
+                let Ok(finalized) = self.dag.insert_signed_vertex(v, &self.validator_pubkeys)
+                else {
+                    return;
+                };
                 for block in finalized {
                     let mut block_txs = Vec::new();
                     for batch in &block.ordered_batches {
@@ -95,6 +130,7 @@ pub async fn run_validator_node(cfg: NodeConfig) -> std::io::Result<()> {
         cfg.validator_id,
         cfg.num_validators,
         cfg.peers,
+        cfg.testnet,
     )));
 
     let p2p_state = Arc::clone(&state);
@@ -211,9 +247,16 @@ pub async fn process_rpc_request(req: &Value, state: &Arc<Mutex<NodeState>>) -> 
         "pq_faucet" => {
             let addr_hex = params.get("address").and_then(|v| v.as_str()).unwrap_or("");
             let amount = params.get("amount").and_then(|v| v.as_u64()).unwrap_or(10_000);
+            let mut guard = state.lock().await;
+            if !guard.testnet {
+                return json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": { "code": -32001, "message": "pq_faucet is disabled outside --testnet mode" }
+                });
+            }
             match hex_decode_32(addr_hex) {
                 Some(addr) => {
-                    let mut guard = state.lock().await;
                     let prev = guard.executor.balance_of(&addr);
                     guard.executor.genesis_mint(addr, prev + amount);
                     Ok(json!({
@@ -274,6 +317,9 @@ pub async fn process_rpc_request(req: &Value, state: &Arc<Mutex<NodeState>>) -> 
             let Ok(signed_tx) = bincode::deserialize::<SignedTransaction>(&raw_bytes) else {
                 return json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32602, "message": "invalid SignedTransaction" } });
             };
+            if signed_tx.body.chain_id != TESTNET_CHAIN_ID {
+                return json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32602, "message": "invalid chain_id" } });
+            }
             let Ok(folded) = verify_and_fold_batch(vec![signed_tx]) else {
                 return json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "ML-DSA-65 verification failed" } });
             };
@@ -362,7 +408,7 @@ mod tests {
         let p2p_b = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let p2p_b_addr = p2p_b.local_addr().unwrap().to_string();
 
-        let state_b = Arc::new(Mutex::new(NodeState::new(1, 4, vec![])));
+        let state_b = Arc::new(Mutex::new(NodeState::new(1, 4, vec![], true)));
         let state_b_srv = Arc::clone(&state_b);
         tokio::spawn(async move {
             loop {
@@ -375,7 +421,7 @@ mod tests {
             }
         });
 
-        let state_a = Arc::new(Mutex::new(NodeState::new(0, 4, vec![p2p_b_addr])));
+        let state_a = Arc::new(Mutex::new(NodeState::new(0, 4, vec![p2p_b_addr], true)));
 
         let resp = process_rpc_request(
             &json!({
@@ -389,7 +435,7 @@ mod tests {
         .await;
         assert_eq!(resp["result"]["round"], 1);
 
-        // Give TCP gossip task a moment to deliver the DagVertex to Node B
+        // Give TCP gossip task a moment to deliver the signed DagVertex to Node B
         sleep(Duration::from_millis(50)).await;
 
         let health_a = process_rpc_request(
@@ -398,5 +444,28 @@ mod tests {
         )
         .await;
         assert_eq!(health_a["result"]["dag_round"], 1);
+    }
+
+    #[tokio::test]
+    async fn faucet_disabled_outside_testnet_and_p2p_rejects_forged_vertex() {
+        let state_prod = Arc::new(Mutex::new(NodeState::new(0, 4, vec![], false)));
+        let faucet_resp = process_rpc_request(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "pq_faucet",
+                "params": { "address": "00".repeat(32), "amount": 1000 }
+            }),
+            &state_prod,
+        )
+        .await;
+        assert_eq!(faucet_resp["error"]["code"], -32001);
+
+        // Forged vertex signed by an unknown attacker key must be rejected by handle_p2p
+        let attacker = PqKeypair::generate();
+        let forged = DagVertex::new_signed(0, 0, vec![], vec![], &attacker);
+        let mut guard = state_prod.lock().await;
+        guard.handle_p2p(P2pMessage::Vertex(forged));
+        assert_eq!(guard.dag.chain().len(), 0);
     }
 }

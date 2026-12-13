@@ -32,9 +32,13 @@ fn main() {
         let mut p2p_addr = "0.0.0.0:9000".to_string();
         let mut rpc_addr = "0.0.0.0:8545".to_string();
         let mut peers: Vec<String> = Vec::new();
+        let mut testnet = false;
         let mut i = 0;
         while i < args.len() {
             match args[i].as_str() {
+                "--testnet" => {
+                    testnet = true;
+                }
                 "--validator-id" if i + 1 < args.len() => {
                     validator_id = args[i + 1].parse().unwrap_or(0);
                     i += 1;
@@ -66,6 +70,7 @@ fn main() {
             p2p_addr,
             rpc_addr,
             peers,
+            testnet,
         }))
         .expect("validator node failed");
         return;

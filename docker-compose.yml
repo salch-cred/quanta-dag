@@ -1,28 +1,28 @@
 services:
   validator-0:
     build: .
-    command: ["--node", "--validator-id", "0", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-1:9000,validator-2:9000,validator-3:9000"]
+    command: ["--node", "--testnet", "--validator-id", "0", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-1:9000,validator-2:9000,validator-3:9000"]
     ports:
       - "8545:8545"
       - "9000:9000"
 
   validator-1:
     build: .
-    command: ["--node", "--validator-id", "1", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-2:9000,validator-3:9000"]
+    command: ["--node", "--testnet", "--validator-id", "1", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-2:9000,validator-3:9000"]
     ports:
       - "8546:8545"
       - "9001:9000"
 
   validator-2:
     build: .
-    command: ["--node", "--validator-id", "2", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-1:9000,validator-3:9000"]
+    command: ["--node", "--testnet", "--validator-id", "2", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-1:9000,validator-3:9000"]
     ports:
       - "8547:8545"
       - "9002:9000"
 
   validator-3:
     build: .
-    command: ["--node", "--validator-id", "3", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-1:9000,validator-2:9000"]
+    command: ["--node", "--testnet", "--validator-id", "3", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-1:9000,validator-2:9000"]
     ports:
       - "8548:8545"
       - "9003:9000"

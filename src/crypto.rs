@@ -51,6 +51,17 @@ impl PqKeypair {
     /// Generate a fresh NIST FIPS 204 ML-DSA-65 keypair.
     pub fn generate() -> Self {
         let signing_key = SigningKey::<MlDsa65>::generate();
+        Self::from_signing_key(signing_key)
+    }
+
+    /// Deterministically derive an ML-DSA-65 keypair from a 32-byte seed.
+    pub fn from_seed(seed: &Hash32) -> Self {
+        let seed_arr: ml_dsa::Seed = (*seed).into();
+        let signing_key = SigningKey::<MlDsa65>::from_seed(&seed_arr);
+        Self::from_signing_key(signing_key)
+    }
+
+    fn from_signing_key(signing_key: SigningKey<MlDsa65>) -> Self {
         let vk = signing_key.verifying_key();
         let vk_bytes = vk.encode().as_slice().to_vec();
         let address = derive_address(CryptoScheme::MlDsa65, &vk_bytes);

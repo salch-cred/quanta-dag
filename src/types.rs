@@ -4,9 +4,12 @@ use crate::crypto::{Address, CryptoError, CryptoScheme, Hash32, PqKeypair, blake
 
 pub type ObjectId = Hash32;
 
-/// Core transaction body (deterministic, zero-signature).
+pub const TESTNET_CHAIN_ID: u64 = 9999;
+
+/// Core transaction body (deterministic, zero-signature, chain-id replay protected).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TransactionBody {
+    pub chain_id: u64,
     pub sender: Address,
     pub recipient: Address,
     pub amount: u64,
@@ -42,6 +45,7 @@ impl SignedTransaction {
     ) -> Self {
         let sender = sender_kp.address();
         let body = TransactionBody {
+            chain_id: TESTNET_CHAIN_ID,
             sender,
             recipient,
             amount,
