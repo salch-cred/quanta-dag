@@ -4,6 +4,7 @@ mod execution;
 mod folding;
 mod mcp;
 mod network;
+mod node;
 mod sim;
 mod storage;
 mod types;
@@ -21,8 +22,52 @@ use crate::network::{decode_erasure_chunks, encode_erasure_chunks};
 use crate::types::{PrunedTransaction, SignedTransaction};
 
 fn main() {
-    if std::env::args().any(|arg| arg == "--mcp") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--mcp") {
         mcp::run_mcp_stdio_server();
+        return;
+    }
+    if args.iter().any(|arg| arg == "--node") {
+        let mut validator_id = 0u16;
+        let mut p2p_addr = "0.0.0.0:9000".to_string();
+        let mut rpc_addr = "0.0.0.0:8545".to_string();
+        let mut peers: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < args.len() {
+            match args[i].as_str() {
+                "--validator-id" if i + 1 < args.len() => {
+                    validator_id = args[i + 1].parse().unwrap_or(0);
+                    i += 1;
+                }
+                "--p2p-addr" if i + 1 < args.len() => {
+                    p2p_addr = args[i + 1].clone();
+                    i += 1;
+                }
+                "--rpc-addr" if i + 1 < args.len() => {
+                    rpc_addr = args[i + 1].clone();
+                    i += 1;
+                }
+                "--peers" if i + 1 < args.len() => {
+                    peers = args[i + 1]
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    i += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        rt.block_on(node::run_validator_node(node::NodeConfig {
+            validator_id,
+            num_validators: 4,
+            p2p_addr,
+            rpc_addr,
+            peers,
+        }))
+        .expect("validator node failed");
         return;
     }
 
