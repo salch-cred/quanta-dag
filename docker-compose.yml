@@ -1,6 +1,7 @@
 services:
   validator-0:
     build: .
+    restart: unless-stopped
     command: ["--node", "--testnet", "--validator-id", "0", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-1:9000,validator-2:9000,validator-3:9000"]
     ports:
       - "8545:8545"
@@ -8,6 +9,7 @@ services:
 
   validator-1:
     build: .
+    restart: unless-stopped
     command: ["--node", "--testnet", "--validator-id", "1", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-2:9000,validator-3:9000"]
     ports:
       - "8546:8545"
@@ -15,6 +17,7 @@ services:
 
   validator-2:
     build: .
+    restart: unless-stopped
     command: ["--node", "--testnet", "--validator-id", "2", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-1:9000,validator-3:9000"]
     ports:
       - "8547:8545"
@@ -22,6 +25,7 @@ services:
 
   validator-3:
     build: .
+    restart: unless-stopped
     command: ["--node", "--testnet", "--validator-id", "3", "--p2p-addr", "0.0.0.0:9000", "--rpc-addr", "0.0.0.0:8545", "--peers", "validator-0:9000,validator-1:9000,validator-2:9000"]
     ports:
       - "8548:8545"
