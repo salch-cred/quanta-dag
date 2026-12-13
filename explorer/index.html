@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PQ-DAG Chain — Post-Quantum Testnet Explorer</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1040px; margin: 0 auto; padding: 32px 20px; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.02em; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .stat-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-val { font-size: 1.35rem; font-weight: 700; margin-top: 6px; word-break: break-all; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
+    .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .card h2 { margin: 0 0 12px 0; font-size: 1.05rem; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 10px 0 4px; }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b1120;
+      color: var(--text);
+      font-family: inherit;
+    }
+    button {
+      margin-top: 14px;
+      width: 100%;
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #03111c;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.92; }
+    .out {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 8px;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      font-family: ui-monospace, monospace;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+      min-height: 44px;
+    }
+    .ok { color: var(--green); }
+    .err { color: var(--red); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>PQ-DAG Chain Testnet Explorer</h1>
+        <div style="color: var(--muted); font-size: 0.9rem;">Proof-Folded, Zero-Signature Post-Quantum Layer-1</div>
+      </div>
+      <div class="badges">
+        <span class="badge">NIST ML-DSA-65</span>
+        <span class="badge">WOTS+ Fallback</span>
+        <span class="badge">97.1% Sig Pruning</span>
+        <span class="badge">Uncertified DAG</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="stat">
+        <div class="stat-label">Node Status</div>
+        <div class="stat-val ok" id="st-status">Connecting...</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">DAG Round / Blocks</div>
+        <div class="stat-val" id="st-round">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Total Supply</div>
+        <div class="stat-val" id="st-supply">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">BLAKE3 State Root</div>
+        <div class="stat-val mono" id="st-root">—</div>
+      </div>
+    </div>
+
+    <div class="panels">
+      <div class="card">
+        <h2>1. Testnet Faucet</h2>
+        <label>ML-DSA-65 Address (64-char hex)</label>
+        <input id="faucet-addr" placeholder="e.g. 0000... (64 hex chars)" />
+        <label>Amount</label>
+        <input id="faucet-amt" type="number" value="10000" />
+        <button onclick="callFaucet()">Mint Testnet Tokens</button>
+        <div class="out" id="faucet-out">Ready.</div>
+      </div>
+
+      <div class="card">
+        <h2>2. Balance Lookup</h2>
+        <label>Account Address (64-char hex)</label>
+        <input id="bal-addr" placeholder="64 hex chars" />
+        <button onclick="callBalance()">Query Balance</button>
+        <div class="out" id="bal-out">Ready.</div>
+      </div>
+
+      <div class="card">
+        <h2>3. Anchor Enterprise Audit Hash</h2>
+        <label>Label</label>
+        <input id="anc-label" value="enterprise-audit-v1" />
+        <label>Payload / Document / Skill</label>
+        <textarea id="anc-data" rows="2">Quarterly settlement ledger root</textarea>
+        <button onclick="callAnchor()">Anchor BLAKE3 Hash on DAG</button>
+        <div class="out" id="anc-out">Ready.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function rpc(method, params = {}) {
+      const res = await fetch('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params })
+      });
+      return res.json();
+    }
+
+    async function refreshHealth() {
+      try {
+        const data = await rpc('pq_health');
+        const r = data.result;
+        document.getElementById('st-status').textContent = `OK (v${r.validator_id}, ${r.peers} peers)`;
+        document.getElementById('st-round').textContent = `${r.dag_round} / ${r.finalized_chain_len}`;
+        document.getElementById('st-supply').textContent = r.total_supply;
+        document.getElementById('st-root').textContent = '0x' + r.state_root.slice(0, 16) + '...';
+      } catch (e) {
+        document.getElementById('st-status').textContent = 'Offline';
+      }
+    }
+
+    async function callFaucet() {
+      const address = document.getElementById('faucet-addr').value.trim();
+      const amount = Number(document.getElementById('faucet-amt').value);
+      const data = await rpc('pq_faucet', { address, amount });
+      document.getElementById('faucet-out').textContent = JSON.stringify(data.result || data.error, null, 2);
+      refreshHealth();
+    }
+
+    async function callBalance() {
+      const address = document.getElementById('bal-addr').value.trim();
+      const data = await rpc('pq_get_balance', { address });
+      document.getElementById('bal-out').textContent = JSON.stringify(data.result || data.error, null, 2);
+    }
+
+    async function callAnchor() {
+      const label = document.getElementById('anc-label').value.trim();
+      const dataText = document.getElementById('anc-data').value;
+      const data = await rpc('pq_anchor_hash', { label, data: dataText });
+      document.getElementById('anc-out').textContent = JSON.stringify(data.result || data.error, null, 2);
+      refreshHealth();
+    }
+
+    refreshHealth();
+    setInterval(refreshHealth, 2500);
+  </script>
+</body>
+</html>

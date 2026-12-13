@@ -195,6 +195,8 @@ async fn broadcast_p2p(peers: &[String], msg: &P2pMessage) {
     }
 }
 
+const EXPLORER_HTML: &str = include_str!("../explorer/index.html");
+
 async fn handle_rpc_conn(mut stream: TcpStream, state: Arc<Mutex<NodeState>>) -> std::io::Result<()> {
     let mut buf = vec![0u8; 65536];
     let n = stream.read(&mut buf).await?;
@@ -202,6 +204,24 @@ async fn handle_rpc_conn(mut stream: TcpStream, state: Arc<Mutex<NodeState>>) ->
         return Ok(());
     }
     let req_str = String::from_utf8_lossy(&buf[..n]);
+    let first_line = req_str.lines().next().unwrap_or("");
+
+    if first_line.starts_with("GET ") {
+        let http_resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            EXPLORER_HTML.len(),
+            EXPLORER_HTML
+        );
+        stream.write_all(http_resp.as_bytes()).await?;
+        return Ok(());
+    }
+
+    if first_line.starts_with("OPTIONS ") {
+        let http_resp = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: POST, GET, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nConnection: close\r\n\r\n";
+        stream.write_all(http_resp.as_bytes()).await?;
+        return Ok(());
+    }
+
     let body_str = req_str
         .split("\r\n\r\n")
         .nth(1)
@@ -218,7 +238,7 @@ async fn handle_rpc_conn(mut stream: TcpStream, state: Arc<Mutex<NodeState>>) ->
 
     let body = serde_json::to_string(&resp_json).unwrap_or_default();
     let http_resp = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     );
