@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: quanta-dag-testnet
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: RUST_LOG
+        value: info

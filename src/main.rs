@@ -30,7 +30,8 @@ fn main() {
     if args.iter().any(|arg| arg == "--node") {
         let mut validator_id = 0u16;
         let mut p2p_addr = "0.0.0.0:9000".to_string();
-        let mut rpc_addr = "0.0.0.0:8545".to_string();
+        let default_port = std::env::var("PORT").unwrap_or_else(|_| "8545".to_string());
+        let mut rpc_addr = format!("0.0.0.0:{default_port}");
         let mut peers: Vec<String> = Vec::new();
         let mut testnet = false;
         let mut i = 0;
